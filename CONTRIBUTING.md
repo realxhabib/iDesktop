@@ -34,7 +34,8 @@ py -3.13 -m venv .venv
 | `idesktop/winshape.py` | Clips the Edge window to the phone's shape |
 | `idesktop/device.py` | pymobiledevice3 helpers, config, first-run checks, Wi-Fi discovery |
 | `idesktop/controller.py`, `wda.py` | Lite mode: Tk viewer driven by WebDriverAgent |
-| `tools/` | Tests and dev helpers (`e2e_test.py`, `mock_wda.py`, `check_viewer_js.py`, `cdp.py`, `make_icon.py`, `make_ipa.py`) |
+| `tools/` | Tests and dev helpers (`e2e_test.py`, `mock_wda.py`, `check_viewer_js.py`, `cdp.py`, `make_icon.py`) |
+| `packaging/` | The downloadable Windows app: PyInstaller spec, Inno Setup script, `build.ps1` (see the README) |
 
 ### Tips
 

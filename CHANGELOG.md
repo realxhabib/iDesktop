@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- iDesktop is now a regular Windows download that needs no Python: `iDesktop-Setup.exe` (per-user, no admin) or a portable zip, built and tested by CI and published on the Releases page for every `v*` tag. The PowerShell installer still works for running from source.
+- If neither Apple Devices nor iTunes is installed, iDesktop offers to open the Microsoft Store page for Apple Devices.
+- The WebDriverAgent extra no longer needs Python (it packs the .ipa itself) and runs from a one-line command, whichever way iDesktop was installed.
+
 - Quitting (and Disconnect) now ends Automation on the phone right away: iDesktop kills the WebDriverAgent runner on the phone before exiting, so "Automation Running" goes away at once instead of lingering. Your on/off choice is kept for next time.
 - Root cause of WebDriverAgent connections stalling after a client disconnects: the tunnel's TCP stack reused the same source port for every connection to the phone, so a new connection collided with the one iOS was still closing. Each connection now gets a random port.
 - New connections to the phone through the no-admin tunnel (WebDriverAgent requests, for one) no longer hang forever when the phone stops answering new connections: each gets 6 s, one retry, then a quick error. Timeouts are logged.

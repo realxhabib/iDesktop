@@ -1,16 +1,13 @@
 # Optional extra: WebDriverAgent (pinch zoom, auto-rotate, basic mode during calls,
 # "Sound on PC only"). Downloads Appium's prebuilt WebDriverAgent, packs it as an .ipa,
 # and walks you through sideloading it with Sideloadly and your Apple ID.
+# Works with every iDesktop install (the downloaded app or the script install); no Python needed.
 #
-#   powershell -ExecutionPolicy Bypass -File "%LOCALAPPDATA%\iDesktop\app\extras\install-wda.ps1"
+#   irm https://raw.githubusercontent.com/realxhabib/iDesktop/main/extras/install-wda.ps1 | iex
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $WdaVersion = 'v16.12.8'   # appium/WebDriverAgent release
-$App = Split-Path $PSScriptRoot
-$Py = @((Join-Path $env:LOCALAPPDATA 'iDesktop\venv\Scripts\python.exe'), (Join-Path $App '.venv\Scripts\python.exe')) |
-      Where-Object { Test-Path $_ } | Select-Object -First 1
-if (-not $Py) { throw "Run the iDesktop installer first." }
 
 $Out = Join-Path $env:APPDATA 'iDesktop'
 New-Item -ItemType Directory -Force $Out | Out-Null
@@ -22,7 +19,22 @@ Write-Host "==> Downloading WebDriverAgent $WdaVersion (Appium, BSD-3-Clause)" -
 Invoke-WebRequest "https://github.com/appium/WebDriverAgent/releases/download/$WdaVersion/WebDriverAgentRunner-Runner.zip" `
     -OutFile (Join-Path $work 'wda.zip') -UseBasicParsing
 Expand-Archive (Join-Path $work 'wda.zip') (Join-Path $work 'x') -Force
-& $Py (Join-Path $App 'tools\make_ipa.py') (Join-Path $work 'x\WebDriverAgentRunner-Runner.app') $Ipa
+
+# An .ipa is a zip with the app under Payload/<App>.app/ (forward slashes; debug symbols left out).
+$app = Get-Item (Join-Path $work 'x\WebDriverAgentRunner-Runner.app')
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+if (Test-Path $Ipa) { Remove-Item $Ipa -Force }
+$zip = [System.IO.Compression.ZipFile]::Open($Ipa, [System.IO.Compression.ZipArchiveMode]::Create)
+try {
+    foreach ($f in Get-ChildItem $app.FullName -Recurse -File -Force) {
+        $rel = $f.FullName.Substring($app.FullName.Length + 1).Replace('\', '/')
+        if ($rel -match '\.dSYM/') { continue }
+        [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+            $zip, $f.FullName, "Payload/$($app.Name)/$rel", [System.IO.Compression.CompressionLevel]::Optimal)
+    }
+} finally {
+    $zip.Dispose()
+}
 Remove-Item $work -Recurse -Force
 
 Write-Host @"

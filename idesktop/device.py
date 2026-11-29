@@ -45,8 +45,14 @@ def save_config(cfg: dict) -> None:
 
 
 def _python() -> str:
-    # Prefer console python (pythonw swallows output we need to parse).
+    """The interpreter for `<it> -m <module> ...` helper processes."""
     exe = Path(sys.executable)
+    if getattr(sys, "frozen", False):
+        # Packaged build (packaging/): no python.exe, but the console twin of iDesktop.exe
+        # understands `-m pymobiledevice3` / `-m idesktop.native` (packaging/entry.py).
+        cli = exe.with_name("iDesktop-cli.exe")
+        return str(cli if cli.exists() else exe)
+    # Prefer console python (pythonw swallows output we need to parse).
     if exe.name.lower() == "pythonw.exe":
         cand = exe.with_name("python.exe")
         if cand.exists():

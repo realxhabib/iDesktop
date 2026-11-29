@@ -47,6 +47,20 @@ Tested on an iPhone 16 Pro Max running iOS 27.0.1 and on Windows 11. Reports fro
 
 ## Install
 
+**[Download iDesktop-Setup.exe](https://github.com/realxhabib/iDesktop/releases/latest/download/iDesktop-Setup.exe)** and run it. You don't need Python or admin rights: everything iDesktop needs comes in the download.
+
+- It installs for your user only, in `%LOCALAPPDATA%\Programs\iDesktop`, with Start Menu and desktop shortcuts.
+- iDesktop isn't code-signed yet, so Windows may show *"Windows protected your PC"*. Click **More info > Run anyway**.
+- To update, download and run the latest Setup again. To uninstall, use **Settings > Apps > iDesktop**.
+- If you don't have the Apple Devices app or iTunes yet, iDesktop offers to open its Microsoft Store page on first start.
+
+**Portable:** [iDesktop-portable.zip](https://github.com/realxhabib/iDesktop/releases/latest/download/iDesktop-portable.zip) is the same app with no installer. Unzip it anywhere and run `iDesktop.exe`.
+
+All versions are on the [Releases](https://github.com/realxhabib/iDesktop/releases) page.
+
+<details>
+<summary>Or install from source with PowerShell (uses Python)</summary>
+
 Open **PowerShell** (Start menu, type *PowerShell*) and paste:
 
 ```powershell
@@ -59,6 +73,8 @@ It installs per user, with no admin needed:
 - iDesktop itself, in `%LOCALAPPDATA%\iDesktop`, with Start Menu and desktop shortcuts
 
 Run the same command again to update.
+
+</details>
 
 ## First start
 
@@ -169,7 +185,7 @@ These features need Appium's [WebDriverAgent](https://github.com/appium/WebDrive
 To set it up:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\iDesktop\app\extras\install-wda.ps1"
+irm https://raw.githubusercontent.com/realxhabib/iDesktop/main/extras/install-wda.ps1 | iex
 ```
 
 It builds `WebDriverAgent.ipa` and walks you through sideloading it with [Sideloadly](https://sideloadly.io). With a free Apple ID the app has to be re-sideloaded every 7 days; with a paid developer account, once a year.
@@ -215,6 +231,16 @@ py -3.13 -m venv .venv
 - `python tools/check_viewer_js.py` syntax-checks the injected JavaScript (needs Node.js).
 - `viewer_layer.py` is hot-reloaded: save it and the open viewer reloads itself without dropping the stream.
 - Set `IDESKTOP_DEVTOOLS=9333` before starting to enable Edge DevTools for `tools/cdp.py`.
+
+### Building the Windows app
+
+`packaging\build.ps1` builds the download, with no Python needed to run it. It bundles everything with [PyInstaller](https://pyinstaller.org) into `dist\iDesktop\`, then zips that folder into `dist\iDesktop-portable.zip` and packs it into `dist\iDesktop-Setup.exe` with [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File packaging\build.ps1     # -NoInstaller skips Setup.exe
+```
+
+The bundle has two programs: `iDesktop.exe`, the app, and `iDesktop-cli.exe`, its console twin. The app runs its helper processes through `iDesktop-cli.exe` where it would run `python -m ...` from source. The [Windows app](.github/workflows/windows-app.yml) workflow builds and tests both files on every push. Pushing a `v*` tag publishes them as a release.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
 

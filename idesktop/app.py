@@ -23,6 +23,7 @@ from .device import CONFIG_DIR, DeviceManager, pmd, tunneld_devices, usbmuxd_run
 LOGS = CONFIG_DIR / "logs"
 NATIVE_MIN_IOS = 27
 CAMERA_BUSY = "camera-busy"
+APPLE_DEVICES_STORE = "ms-windows-store://pdp/?ProductId=9NP83LWLPZ9K"
 
 
 def msg(text: str, title: str = "iDesktop", error: bool = False, retry: bool = False) -> bool:
@@ -35,6 +36,14 @@ def msg(text: str, title: str = "iDesktop", error: bool = False, retry: bool = F
     return ctypes.windll.user32.MessageBoxW(None, text, title, flags | 0x40000) == 4  # topmost; IDRETRY
 
 
+def ask(text: str, title: str = "iDesktop") -> bool:
+    """Yes/No message box; True for Yes."""
+    print(text, flush=True)
+    if os.name != "nt":
+        return False
+    return ctypes.windll.user32.MessageBoxW(None, text, title, 0x24 | 0x40000) == 6  # YESNO|QUESTION; IDYES
+
+
 def single_instance() -> bool:
     """Named mutex: a second launch would open a second tunnel and knock out the first session."""
     if os.name != "nt":
@@ -45,8 +54,9 @@ def single_instance() -> bool:
 
 
 # ------------------------------------------------------------------ Apple service (iTunes)
-def ensure_usbmuxd(log=print) -> bool:
-    """The Microsoft Store iTunes only runs Apple Mobile Device Service while iTunes is open."""
+def ensure_usbmuxd(log=print) -> bool | None:
+    """The Microsoft Store iTunes only runs Apple Mobile Device Service while iTunes is open.
+    None: neither Apple Devices nor iTunes is installed."""
     if usbmuxd_running():
         return True
     log("Starting Apple's device service so Windows can talk to the iPhone...")
@@ -65,7 +75,7 @@ def ensure_usbmuxd(log=print) -> bool:
         else:
             itunes = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "iTunes" / "iTunes.exe"
             if not itunes.exists():
-                return False
+                return None
             subprocess.Popen([str(itunes)])
     except Exception as e:
         log(f"Could not start iTunes: {e}")
@@ -161,7 +171,7 @@ def run_native(udid: str, transport: list[str], wda_bundle: str | None, wifi_hos
     reconnects by itself."""
     procs: list[subprocess.Popen] = []
     port, ext_port, wda_port = device.free_port(8080), device.free_port(8091), device.free_port(8100)
-    cwd = str(Path(__file__).resolve().parents[1])
+    cwd = str(Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[1])
     LOGS.mkdir(parents=True, exist_ok=True)
 
     def start_stream(tr: list[str], host: str | None) -> subprocess.Popen:
@@ -340,7 +350,15 @@ def _main() -> None:
         from .controller import main as classic
         return classic()
 
-    if not ensure_usbmuxd():
+    usbmux = ensure_usbmuxd()
+    if usbmux is None:
+        # The script installer gets Apple Devices; the downloadable app can't, so point the way.
+        if ask("iDesktop needs Apple's iPhone driver, which comes with the free Apple Devices app "
+               "(or iTunes).\n\nOpen Apple Devices in the Microsoft Store now? Install it, then open "
+               "iDesktop again."):
+            os.startfile(APPLE_DEVICES_STORE)
+        return
+    if not usbmux:
         msg("Couldn't start Apple's device service. Open iTunes once, then try again.", error=True)
         return
     dm = DeviceManager(print)

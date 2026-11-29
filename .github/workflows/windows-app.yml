@@ -1,0 +1,96 @@
+name: Windows app
+
+# Builds the downloadable app (no Python needed): iDesktop-Setup.exe and iDesktop-portable.zip.
+# Every run uploads them as a workflow artifact; pushing a tag like v0.2.0 also publishes them as
+# a GitHub release, which the README's download links point to.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+      - name: Build
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:IDESKTOP_VERSION = $env:GITHUB_REF_NAME -replace '^v', '' }
+          ./packaging/build.ps1 -Python python
+      - name: Test the bundled app (no phone needed)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $cli = (Resolve-Path dist\iDesktop\iDesktop-cli.exe).Path
+          $failed = [System.Collections.Generic.List[string]]::new()
+          function Check($name, [scriptblock]$cmd) {
+            $out = & $cmd 2>&1 | Out-String
+            if ($LASTEXITCODE -eq 0) { Write-Host "PASS $name" } else { Write-Host "FAIL $name`n$out"; $failed.Add($name) }
+          }
+          # Every pymobiledevice3 command iDesktop runs (each CLI group loads its own modules).
+          foreach ($c in 'usbmux list', 'usbmux forward', 'lockdown info', 'lockdown wifi-connections',
+                         'lockdown remotepairing', 'amfi developer-mode-status', 'amfi reveal-developer-mode',
+                         'mounter auto-mount', 'apps list', 'developer dvt xcuitest',
+                         'developer core-device display serve-web', 'remote tunneld') {
+            $a = $c -split ' '
+            Check "pymobiledevice3 $c" { & $cli -m pymobiledevice3 @a --help }
+          }
+          Check "idesktop.native" { & $cli -m idesktop.native --help }
+          # The smoke test, run by the bundle from a folder with no source next to it, so it can
+          # only import the bundled modules.
+          $t = Join-Path $env:RUNNER_TEMP 'smoke\tools'
+          New-Item -ItemType Directory -Force $t | Out-Null
+          Copy-Item tools\smoke_test.py $t
+          Check "smoke test" { & $cli (Join-Path $t 'smoke_test.py') }
+          if ($failed.Count) { Write-Host "Failed: $($failed -join ', ')"; exit 1 }
+      - name: Test the installer
+        shell: pwsh
+        run: |
+          $setup = (Resolve-Path dist\iDesktop-Setup.exe).Path
+          $p = Start-Process $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($p.ExitCode) { throw "Setup failed: $($p.ExitCode)" }
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\iDesktop'
+          & "$app\iDesktop-cli.exe" -m pymobiledevice3 usbmux list --help | Out-Null
+          if ($LASTEXITCODE) { throw "Installed app doesn't run" }
+          foreach ($f in "$app\iDesktop.exe", "$app\extras\install-wda.ps1",
+                         "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\iDesktop.lnk") {
+            if (-not (Test-Path $f)) { throw "Missing after install: $f" }
+          }
+          $p = Start-Process "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($p.ExitCode) { throw "Uninstall failed: $($p.ExitCode)" }
+          Write-Host "Installed, ran and uninstalled."
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iDesktop-windows
+          path: |
+            dist/iDesktop-Setup.exe
+            dist/iDesktop-portable.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: iDesktop-windows
+          path: dist
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 ||
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "iDesktop $TAG" --generate-notes
+          gh release upload "$TAG" dist/iDesktop-Setup.exe dist/iDesktop-portable.zip --repo "$GITHUB_REPOSITORY" --clobber
